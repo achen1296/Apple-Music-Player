@@ -8,13 +8,19 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Final
-from urllib.parse import ParseResultBytes, unquote, urlparse
-
-import zmq
+from urllib.parse import ParseResult, unquote, urlparse
 
 from library_musicdb import Library, LibrarySearcher, Section
 
 LIBRARY = Library()
+
+DEBUG_OUT: Final[bool] = True
+
+
+def debug_log(*args, **kwargs):
+    if DEBUG_OUT:
+        with open(Path(__file__).with_name("electron_backend.log"), "a") as f:
+            print(*args, **kwargs, file=f)
 
 
 def flip_hex_endianness[T: str | bytes](hex: T) -> T:
@@ -22,7 +28,7 @@ def flip_hex_endianness[T: str | bytes](hex: T) -> T:
     if isinstance(hex, str):
         joiner = ""
     else:
-        joiner = b""
+        joiner = ""
     return joiner.join(hex[i-2:i] for i in range(len(hex), 0, -2))  # type: ignore
 
 # everything would work fine as long as we are consistent about flipping/not flipping hex endianness in both of the below functions, however it's less confusing if the hex is ever printed out anywhere to compare it with the documentation and other Python code where the hex might be shown, which is worth a small runtime cost
@@ -36,58 +42,58 @@ def id_to_hex(id: int):
     return flip_hex_endianness(f"{id:016x}")
 
 
-def album_list(parsed_url: ParseResultBytes, body: bytes | None):
+def album_list(parsed_url: ParseResult, body: str | None):
     return " ".join(
         id_to_hex(a.get_int("id_album"))
         for a in LIBRARY.albums.children
     )
 
 
-def artist_list(parsed_url: ParseResultBytes, body: bytes | None):
+def artist_list(parsed_url: ParseResult, body: str | None):
     return " ".join(
         id_to_hex(a.get_int("id_artist"))
         for a in LIBRARY.artists.children
     )
 
 
-def track_list(parsed_url: ParseResultBytes, body: bytes | None):
+def track_list(parsed_url: ParseResult, body: str | None):
     return " ".join(
         id_to_hex(t.get_int("id_track"))
         for t in LIBRARY.tracks.children
     )
 
 
-def playlist_list(parsed_url: ParseResultBytes, body: bytes | None):
+def playlist_list(parsed_url: ParseResult, body: str | None):
     return " ".join(
         id_to_hex(p.get_int("id_playlist"))
         for p in LIBRARY.playlists.children
     )
 
 
-def _item_meta(parsed_url: ParseResultBytes, body: bytes | None, item_get: Callable[[int], Section]):
-    id = hex_to_id(parsed_url.path.removeprefix(b"/"))
+def _item_meta(parsed_url: ParseResult, body: str | None, item_get: Callable[[int], Section]):
+    id = hex_to_id(parsed_url.path.removeprefix("/"))
     item = item_get(id)
     return json.dumps(item.as_dict())
 
 
-def album_meta(parsed_url: ParseResultBytes, body: bytes | None):
+def album_meta(parsed_url: ParseResult, body: str | None):
     return _item_meta(parsed_url, body, LIBRARY.album_by_id)
 
 
-def artist_meta(parsed_url: ParseResultBytes, body: bytes | None):
+def artist_meta(parsed_url: ParseResult, body: str | None):
     return _item_meta(parsed_url, body, LIBRARY.artist_by_id)
 
 
-def track_meta(parsed_url: ParseResultBytes, body: bytes | None):
+def track_meta(parsed_url: ParseResult, body: str | None):
     return _item_meta(parsed_url, body, LIBRARY.track_by_id)
 
 
-def playlist_meta(parsed_url: ParseResultBytes, body: bytes | None):
+def playlist_meta(parsed_url: ParseResult, body: str | None):
     return _item_meta(parsed_url, body, LIBRARY.playlist_by_id)
 
 
-def album_items(parsed_url: ParseResultBytes, body: bytes | None):
-    id = hex_to_id(parsed_url.path.removeprefix(b"/"))
+def album_items(parsed_url: ParseResult, body: str | None):
+    id = hex_to_id(parsed_url.path.removeprefix("/"))
     return " ".join(
         id_to_hex(t.get_int("id_track"))
         for t in LIBRARY.tracks.children
@@ -102,8 +108,8 @@ PLAYLIST_ITEMS_SEARCHER = (
 )
 
 
-def playlist_items(parsed_url: ParseResultBytes, body: bytes | None):
-    id = hex_to_id(parsed_url.path.removeprefix(b"/"))
+def playlist_items(parsed_url: ParseResult, body: str | None):
+    id = hex_to_id(parsed_url.path.removeprefix("/"))
     playlist = LIBRARY.playlist_by_id(id)
     return " ".join(
         id_to_hex(i.get_int("id_track"))
@@ -127,8 +133,8 @@ def _remap_path(path: Path):
             return REMAP_PATHS[p] / path.relative_to(p)
 
 
-def track_file(parsed_url: ParseResultBytes, body: bytes | None):
-    id = hex_to_id(parsed_url.path.removeprefix(b"/"))
+def track_file(parsed_url: ParseResult, body: str | None):
+    id = hex_to_id(parsed_url.path.removeprefix("/"))
     track = LIBRARY.track_by_id(id)
     # path is also stored but seemingly not kept up-to-date
     # but we are assuming that all URLs represent local files
@@ -149,8 +155,8 @@ ARTWORK_DB = sqlite3.connect(LIBRARY.file.with_name("artwork.sqlite"))
 ARTWORK_FOLDER = LIBRARY.file.with_name("artwork")
 
 
-def artwork(parsed_url: ParseResultBytes, body: bytes | None):
-    id = hex_to_id(parsed_url.path.removeprefix(b"/"))
+def artwork(parsed_url: ParseResult, body: str | None):
+    id = hex_to_id(parsed_url.path.removeprefix("/"))
 
     # signed int in the artwork.sqlite file
     if id >= 1 << 63:
@@ -169,9 +175,9 @@ def artwork(parsed_url: ParseResultBytes, body: bytes | None):
     return "assets/default_artwork.png"
 
 
-def artwork_data(parsed_url: ParseResultBytes, body: bytes | None):
+def artwork_data(parsed_url: ParseResult, body: str | None):
     with open(artwork(parsed_url, body), "rb") as f:
-        return base64.b64encode(f.read())
+        return base64.b64encode(f.read()).decode("ascii")
 
 
 first_save_this_instance = True
@@ -197,12 +203,12 @@ def save_library():
         library_backups: list[tuple[datetime, Path]] = []
 
         for f in LIBRARY.file.parent.iterdir():
-            if f.suffix != ".musicdb":
+            if f.suffix != ".musicd":
                 continue
             if f == LIBRARY.file:
                 continue
             if "Preferences" in f.name:
-                # don't consider "Library Preferences.musicdb" as a backup
+                # don't consider "Library Preferences.musicd" as a backup
                 continue
 
             stat = f.stat()
@@ -225,9 +231,9 @@ def save_library():
             month = d.year, d.month
             if month == last_month and now - d >= timedelta(days=30):
                 to_delete.append(f)
-                print(f"deleting {f}")
+                debug_log(f"deleting {f}")
             else:
-                print(f"not deleting {f}")
+                debug_log(f"not deleting {f}")
             last_month = month
 
         for f in to_delete:
@@ -236,20 +242,20 @@ def save_library():
         if len(library_backups) > 0:
             most_recent_backup = library_backups[-1][0]
 
-            print(f"most recent backup was made {most_recent_backup.isoformat()}")
+            debug_log(f"most recent backup was made {most_recent_backup.isoformat()}")
 
     make_backup = (
         most_recent_backup is None
         or now - most_recent_backup >= timedelta(days=1)
     )
-    print(f"make backup: {make_backup}")
+    debug_log(f"make backup: {make_backup}")
     LIBRARY.save(LIBRARY.file, make_backup=make_backup)
     if make_backup:
         most_recent_backup = now
 
 
-def _item_update(parsed_url: ParseResultBytes, body: bytes | None, get_item: Callable[[int], Section]):
-    id = hex_to_id(parsed_url.path.removeprefix(b"/"))
+def _item_update(parsed_url: ParseResult, body: str | None, get_item: Callable[[int], Section]):
+    id = hex_to_id(parsed_url.path.removeprefix("/"))
     item = get_item(id)
 
     assert body
@@ -258,19 +264,19 @@ def _item_update(parsed_url: ParseResultBytes, body: bytes | None, get_item: Cal
     item.update(new_data)
 
 
-def album_update(parsed_url: ParseResultBytes, body: bytes | None):
+def album_update(parsed_url: ParseResult, body: str | None):
     _item_update(parsed_url, body, LIBRARY.album_by_id)
 
 
-def artist_update(parsed_url: ParseResultBytes, body: bytes | None):
+def artist_update(parsed_url: ParseResult, body: str | None):
     _item_update(parsed_url, body, LIBRARY.artist_by_id)
 
 
-def track_update(parsed_url: ParseResultBytes, body: bytes | None):
+def track_update(parsed_url: ParseResult, body: str | None):
     _item_update(parsed_url, body, LIBRARY.track_by_id)
 
 
-def playlist_update(parsed_url: ParseResultBytes, body: bytes | None):
+def playlist_update(parsed_url: ParseResult, body: str | None):
     _item_update(parsed_url, body, LIBRARY.playlist_by_id)
 
 
@@ -280,7 +286,7 @@ def to_hostname(s: str):
     return s
 
 
-HANDLERS: dict[str, Callable[[ParseResultBytes, bytes | None], bytes | str | None]] = {
+HANDLERS: dict[str, Callable[[ParseResult, str | None], str | None]] = {
     to_hostname(func.__name__): func
     for func in [
         album_list,
@@ -304,36 +310,35 @@ HANDLERS: dict[str, Callable[[ParseResultBytes, bytes | None], bytes | str | Non
 }
 
 
-def handle_request(parsed_url: ParseResultBytes, body: bytes | None) -> bytes:
+def handle_request(parsed_url: ParseResult, body: str | None) -> str:
     if not parsed_url.hostname:
         raise Exception("no hostname")
     try:
-        handler = HANDLERS[parsed_url.hostname.decode()]
+        handler = HANDLERS[parsed_url.hostname]
     except KeyError:
         raise Exception(f"unknown hostname {parsed_url.hostname}")
 
     result = handler(parsed_url, body)
-    if not result:
-        return b""  # ZMQ request-reply pattern, reply required
-    if isinstance(result, str):
-        result = result.encode()
-    return result
+    return result or ""  # reply required
 
 
-DEBUG_OUT: Final[bool] = False
-
-
-def main(port: int):
-    context = zmq.Context()
-    socket = context.socket(zmq.REP)
-    socket.bind(f"tcp://*:{port}")
+def main():
+    debug_log("started")
 
     while True:
-        received = socket.recv()
-        if DEBUG_OUT:
-            print("recv:", received)
+        length_data = ""
+        while len(length_data) < 8:
+            length_data += sys.stdin.read(8 - len(length_data))
 
-        split_result = received.split(b" ", 1)
+        length = int(length_data)
+
+        received = ""
+        while len(received) < length:
+            received += sys.stdin.read(length - len(received))
+
+        debug_log("recv:", received)
+
+        split_result = received.split(" ", 1)
         if len(split_result) > 1:
             url, body = split_result
         else:
@@ -345,19 +350,19 @@ def main(port: int):
         try:
             response = handle_request(parsed_url, body)
         except Exception:
-            response = f"error {traceback.format_exc()}".encode()  # send entire traceback to the main process console
+            traceback.print_exc()
+            response = f"error {traceback.format_exc()}"
 
-        if DEBUG_OUT:
-            print("send:", response)
-            print()
-        socket.send(response)
+        print(f"{len(response):08}", end="")
+        print(response, end="")
 
-        if parsed_url.hostname and b"update" in parsed_url.hostname:
+        debug_log("send:", response)
+
+        if parsed_url.hostname and "update" in parsed_url.hostname:
             # do this AFTER sending the response back to avoid adding this delay to the GUI
             # todo handle this in a separate thread?
             save_library()
 
 
 if __name__ == "__main__":
-    port = int(sys.argv[1])
-    main(port)
+    main()

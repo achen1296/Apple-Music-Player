@@ -5,7 +5,6 @@ import { app, BrowserWindow } from "electron/main";
 import { ChildProcess, spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import * as zmq from "zeromq";
 
 const BACKEND_PORT = 0xA91E; // hexspeak approximation of "Apple" which is also a valid port
 
@@ -37,6 +36,9 @@ function createWindow() {
 // ]);
 
 let childProcess: ChildProcess | null = null;
+const pendingRequests: ((data: string) => void)[] = [];
+let pendingData = "";
+let nextLength: number | null = null;
 
 function spawnBackend() {
     if (childProcess) {
@@ -45,19 +47,31 @@ function spawnBackend() {
     childProcess = spawn(
         "python",
         [
+            "-u", // no stdio buffering
             path.join(__dirname, "electron_backend.py"),
             `${BACKEND_PORT}`,
         ]
     );
-    if (!childProcess) {
+    if (!childProcess || !childProcess.stdin || !childProcess.stdout || !childProcess.stderr) {
         throw Error("couldn't spawn backend child process");
     }
 
-    childProcess.stdout?.on('data', (data) => {
-        console.log(data.toString());
+    childProcess.stdout.on('data', (data: Buffer) => {
+        const dataStr = data.toString();
+        console.log(`recv: ${dataStr}`);
+        pendingData += dataStr;
+
+        if (nextLength === null && pendingData.length >= 8) {
+            nextLength = Number(pendingData.slice(0, 8));
+        }
+        if (nextLength !== null && pendingData.length >= 8 + nextLength) {
+            pendingRequests.shift()?.(pendingData.slice(8, 8 + nextLength));
+            pendingData = pendingData.slice(8 + nextLength);
+            nextLength = null;
+        }
     });
 
-    childProcess.stderr?.on('data', (data) => {
+    childProcess.stderr.on('data', (data) => {
         console.error(data.toString());
     });
 
@@ -78,22 +92,22 @@ app.on("will-quit", killBackend);
 
 async function backendRequest(url: string, body?: string) {
     // body usually JSON but no need to decode it on this end only to have to make it into a string again
-    const sock = new zmq.Request();
-    sock.connect(`tcp://localhost:${BACKEND_PORT}`);
+    if (!childProcess || !childProcess.stdin) {
+        throw Error("child process not ready");
+    }
+
+    let payload = url;
     if (body) {
-        // URL can't have spaces
-        await sock.send(url + " " + body);
-    } else { // empty string or undefined
-        await sock.send(url);
+        payload += ` ${body}`;
     }
-    const [result] = await sock.receive();
-    const resultString = result.toString();
-    if (resultString.startsWith("error ")) {
-        // print Python backend errors to the main console
-        console.error(resultString.slice("error ".length));
-    }
-    sock.close();
-    return resultString;
+
+    childProcess.stdin.write(`${payload.length}`.padStart(8, "0"));
+    childProcess.stdin.write(payload);
+    console.log(`send: ${payload}`);
+
+    return new Promise(resolve => {
+        pendingRequests.push(resolve);
+    });
 }
 
 function loadSettings(): any {

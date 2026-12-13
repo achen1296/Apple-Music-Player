@@ -226,6 +226,10 @@ async function addTrackHistory(trackID: string) {
 
 async function refillTrackQueue() {
     async function pushQueue(trackID: string) {
+        if (!trackID) {
+            return;
+        }
+
         trackQueue.push(trackID);
 
         const li = trackQueueList.appendChild(document.createElement("li"));
@@ -243,23 +247,25 @@ async function refillTrackQueue() {
         });
     }
 
-    if (settings.shuffle) {
-        // random sample without replacement until empty
-        while (trackQueue.length - (trackIndex + 1) < MAX_FORWARD_QUEUE) {
-            if (trackSourceListShufflePopulation.length === 0) {
-                // refill
-                trackSourceListShufflePopulation = [...trackSourceList];
+    if (trackSourceList.length > 0) {
+        if (settings.shuffle) {
+            // random sample without replacement until empty
+            while (trackQueue.length - (trackIndex + 1) < MAX_FORWARD_QUEUE) {
+                if (trackSourceListShufflePopulation.length === 0) {
+                    // refill
+                    trackSourceListShufflePopulation = [...trackSourceList];
+                }
+                const i = Math.floor(Math.random() * trackSourceListShufflePopulation.length);
+                await pushQueue(trackSourceListShufflePopulation.splice(i, 1)[0]);
             }
-            const i = Math.floor(Math.random() * trackSourceListShufflePopulation.length);
-            await pushQueue(trackSourceListShufflePopulation.splice(i, 1)[0]);
-        }
-    } else {
-        while (trackQueue.length - (trackIndex + 1) < MAX_FORWARD_QUEUE) {
-            if (trackSourceListNext >= trackSourceList.length) {
-                trackSourceListNext = 0;
+        } else {
+            while (trackQueue.length - (trackIndex + 1) < MAX_FORWARD_QUEUE) {
+                if (trackSourceListNext >= trackSourceList.length) {
+                    trackSourceListNext = 0;
+                }
+                await pushQueue(trackSourceList[trackSourceListNext]);
+                trackSourceListNext++;
             }
-            await pushQueue(trackSourceList[trackSourceListNext]);
-            trackSourceListNext++;
         }
     }
 }

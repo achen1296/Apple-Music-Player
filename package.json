@@ -13,7 +13,6 @@
   },
   "type": "commonjs",
   "dependencies": {
-    "typescript": "^5.9.3",
-    "zeromq": "^6.5.0"
+    "typescript": "^5.9.3"
   }
 }
