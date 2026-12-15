@@ -104,13 +104,38 @@ body {
 }
 
 main {
+    box-sizing: border-box;
+
     grid-row: 2;
     grid-column: 1;
 
     height: 100%;
     overflow: auto;
 
+    display: flex;
+    flex-direction: column;
+}
+
+#mainTabButtons {
+    display: flex;
+    flex-direction: row;
+
+    width: 100%;
+}
+
+#mainTables {
+    box-sizing: border-box;
+
+    height: 100%;
+    overflow: auto;
+
     padding-left: 10px;
+}
+
+#albumsTabButton,
+#playlistsTabButton,
+#tracksTabButton {
+    width: 33.3%;
 }
 
 #rightSidebar {
@@ -126,6 +151,13 @@ main {
     flex-direction: column;
 }
 
+#rightSidebarTabButtons {
+    display: flex;
+    flex-direction: row;
+
+    width: 100%;
+}
+
 #rightSidebarList {
     box-sizing: border-box;
 
@@ -133,13 +165,6 @@ main {
     overflow: auto;
 
     padding-left: 10px;
-}
-
-#rightSidebarTabButtons {
-    display: flex;
-    flex-direction: row;
-
-    width: 100%;
 }
 
 #historyTabButton,
