@@ -14,7 +14,7 @@ from library_musicdb import Library, LibrarySearcher, Section
 
 LIBRARY = Library()
 
-DEBUG_OUT: Final[bool] = True
+DEBUG_OUT: Final[bool] = False
 
 
 def debug_log(*args, **kwargs):

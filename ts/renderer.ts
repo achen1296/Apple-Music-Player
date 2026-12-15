@@ -247,7 +247,7 @@ async function refillTrackQueue() {
         });
     }
 
-    if (trackSourceList.length > 0) {
+    if (trackSourceList.length > 0) { // may be false while the program is starting up
         if (settings.shuffle) {
             // random sample without replacement until empty
             while (trackQueue.length - (trackIndex + 1) < MAX_FORWARD_QUEUE) {

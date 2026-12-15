@@ -58,7 +58,7 @@ function spawnBackend() {
 
     childProcess.stdout.on('data', (data: Buffer) => {
         const dataStr = data.toString();
-        console.log(`recv: ${dataStr}`);
+        // console.log(`recv: ${dataStr}`);
         pendingData += dataStr;
 
         if (nextLength === null && pendingData.length >= 8) {
@@ -103,7 +103,7 @@ async function backendRequest(url: string, body?: string) {
 
     childProcess.stdin.write(`${payload.length}`.padStart(8, "0"));
     childProcess.stdin.write(payload);
-    console.log(`send: ${payload}`);
+    // console.log(`send: ${payload}`);
 
     return new Promise(resolve => {
         pendingRequests.push(resolve);
